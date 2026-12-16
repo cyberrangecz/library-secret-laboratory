@@ -1,19 +1,61 @@
 import socket
 import time
 
+CURE = '，愈聽愈惱 饒爾去罷」 也懊悔不了. 出 去 誨 耳 矣. 關雎 ，可 去 意 誨. 」 意'
+
+
+def squash(text):
+    # Ignore whitespace: terminal copy & paste re-wraps long lines.
+    return ''.join(text.split())
+
+
+def receive(conn):
+    data = conn.recv(8192)  # wait as long as the trainee needs to paste
+    conn.settimeout(2)      # a tty paste arrives line by line: read until 2 s of quiet
+    while data and len(data) < 65536:
+        try:
+            chunk = conn.recv(8192)
+        except socket.timeout:
+            break
+        if not chunk:
+            break
+        data += chunk
+    return data.decode('utf-8', 'ignore')
+
+
+def handle(conn):
+    line = receive(conn)
+    time.sleep(3)
+    conn.sendall(b'\nIs this what I think it is?\n')
+    time.sleep(3)
+    if squash(CURE) in squash(line):
+        conn.sendall(b'\nI don\'t know who you are, but you have probably saved the world...\n')
+        conn.sendall(bytes("F L A G:{{level_5_flag}}",'utf-8'))
+    else:
+        conn.sendall(b'\nOh no, I can\'t figure it out.. Did the data get damaged?\n')
+    # Drain unread input before closing, or the kernel resets the connection
+    # and the trainee may never see the reply.
+    conn.shutdown(socket.SHUT_WR)
+    try:
+        while conn.recv(8192):
+            pass
+    except socket.timeout:
+        pass
+
+
 soc = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-soc.bind(('127.0.0.1', 4444))
+soc.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+try:
+    soc.bind(('127.0.0.1', 4444))
+except OSError:
+    print('The researchers are already listening.')
+    raise SystemExit(0)
 
 soc.listen()
 while True:
     conn, addr = soc.accept()
     with conn:
-        line = conn.recv(8192)
-        time.sleep(3)
-        conn.sendall(b'\nIs this what I think it is?\n')
-        time.sleep(3)
-        if '，愈聽愈惱 饒爾去罷」 也懊悔不了. 出 去 誨 耳 矣. 關雎 ，可 去 意 誨. 」 意' in line.decode('utf-8'):
-            conn.sendall(b'\nI don\'t know who you are, but you have probably saved the world...\n')
-            conn.sendall(bytes("F L A G:{{level_5_flag}}",'utf-8'))
-        else:
-            conn.sendall(b'\nOh no, I can\'t figure it out.. Did the data get damaged?\n')
+        try:
+            handle(conn)
+        except OSError:  # trainee disconnected early (broken pipe, reset, ...)
+            pass
